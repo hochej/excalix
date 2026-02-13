@@ -7,9 +7,11 @@
   "type": "module",
   "scripts": {
     "dev": "electron-vite dev",
+    "start": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
-    "generate:tools": "node scripts/generate-mcp-schema.mjs"
+    "generate:tools": "node scripts/generate-mcp-schema.mjs",
+    "dist:mac": "npm run build && electron-builder --mac dmg"
   },
   "dependencies": {
     "@mariozechner/pi-coding-agent": "latest",
@@ -23,8 +25,23 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.4.1",
     "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",
     "typescript": "^5.8.3",
     "vite": "^5.4.11"
+  },
+  "build": {
+    "appId": "com.excalix.desktop",
+    "productName": "Excalix",
+    "mac": {
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.developer-tools"
+    },
+    "files": [
+      "out/**/*",
+      "excalix/canvas-server/dist/**/*",
+      "resources/**/*",
+      "package.json"
+    ]
   }
 }

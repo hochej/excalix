@@ -3,6 +3,7 @@ import path from 'node:path';
 import { registerIpcHandlers, setAgentRuntime } from './ipc-handlers';
 import { startCanvasServer, stopCanvasServer } from './canvas-server';
 import { createAgentRuntime, importPiAuthIfPresent } from './agent';
+import { installAppMenu } from './menu';
 
 let win: BrowserWindow | null = null;
 
@@ -36,6 +37,7 @@ async function createWindow(): Promise<void> {
 
 app.whenReady().then(async () => {
   registerIpcHandlers();
+  installAppMenu();
   importPiAuthIfPresent();
 
   await startCanvasServer();
@@ -61,4 +63,12 @@ app.on('window-all-closed', async () => {
 
 app.on('before-quit', async () => {
   await stopCanvasServer();
+});
+
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught exception', error);
+});
+
+process.on('unhandledRejection', (error) => {
+  console.error('Unhandled rejection', error);
 });
