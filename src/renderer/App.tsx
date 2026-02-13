@@ -38,6 +38,7 @@ export function App(): JSX.Element {
   const [chatCollapsed, setChatCollapsed] = useState<boolean>(() => localStorage.getItem('excalix.chatCollapsed') === '1');
   const [canvasCollapsed, setCanvasCollapsed] = useState<boolean>(() => localStorage.getItem('excalix.canvasCollapsed') === '1');
   const [railMode, setRailMode] = useState<RailMode>('compact');
+  const [lastSessionId, setLastSessionId] = useState('');
 
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -160,7 +161,7 @@ export function App(): JSX.Element {
           <>
             <header style={{ padding: '10px 12px', borderBottom: `1px solid ${colors.border}`, display: 'flex', justifyContent: 'space-between' }}>
               <div style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12, opacity: 0.8 }}>
-                status={canvas?.status ?? 'loading'} port={canvas?.port ?? '-'}
+                status={canvas?.status ?? 'loading'} port={canvas?.port ?? '-'} {lastSessionId ? `sid=${lastSessionId}` : ''}
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <select value={railMode} onChange={(e) => setRailMode(e.target.value as RailMode)}>
@@ -240,6 +241,27 @@ export function App(): JSX.Element {
                 >
                   Theme
                 </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                <button
+                  onClick={async () => {
+                    const saved = await window.excalix.saveSession();
+                    if (saved?.sessionId) setLastSessionId(saved.sessionId);
+                  }}
+                >
+                  Save Session
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!lastSessionId) return;
+                    await window.excalix.openSession(lastSessionId);
+                  }}
+                >
+                  Resume Last
+                </button>
+                <button onClick={async () => void (await window.excalix.exportPng())}>Export PNG</button>
+                <button onClick={async () => void (await window.excalix.exportSvg())}>Export SVG</button>
               </div>
             </footer>
           </>
