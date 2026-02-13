@@ -27,8 +27,52 @@ export function registerIpcHandlers(): void {
       return { ok: false, error: 'Agent runtime not initialized' };
     }
 
-    const result = await agentRuntime.session.prompt(text);
-    return { ok: true, result };
+    let assistantText = '';
+    const unsubscribe = agentRuntime.session.subscribe((event: any) => {
+      if (event?.type === 'message_update' && event?.assistantMessageEvent?.type === 'text_delta') {
+        assistantText += event.assistantMessageEvent.delta || '';
+      }
+    });
+
+    try {
+      const enforcedPrompt = `${text}\n\n[Excalix runtime rule: for any drawing/diagram request, use canvas tools to update Excalidraw, do not answer with ASCII only.]`;
+      await agentRuntime.session.prompt(enforcedPrompt);
+
+      if (!assistantText.trim()) {
+        const messages = agentRuntime.session.messages || [];
+        const lastAssistant = [...messages].reverse().find((m: any) => m?.role === 'assistant');
+        if (lastAssistant) {
+          if (typeof lastAssistant.content === 'string') assistantText = lastAssistant.content;
+          else if (Array.isArray(lastAssistant.content)) {
+            assistantText = lastAssistant.content
+              .filter((c: any) => c?.type === 'text')
+              .map((c: any) => c.text || '')
+              .join('\n');
+          }
+        }
+      }
+
+      return { ok: true, result: assistantText || '(no assistant text returned)' };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  ipcMain.handle('agent:get-auth-status', async () => {
+    if (!agentRuntime?.authStorage) return { configuredProviders: [] };
+    return {
+      configuredProviders: agentRuntime.authStorage.list()
+    };
+  });
+
+  ipcMain.handle('agent:set-api-key', async (_event, provider: string, apiKey: string) => {
+    if (!agentRuntime?.authStorage) return { ok: false, error: 'Auth storage unavailable' };
+    if (!provider || !apiKey) return { ok: false, error: 'Provider and API key required' };
+
+    agentRuntime.authStorage.set(provider, { type: 'api_key', key: apiKey });
+    return { ok: true };
   });
 
   ipcMain.handle('canvas:save', async () => {

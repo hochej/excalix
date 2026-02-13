@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 const api = {
   getCanvasState: () => ipcRenderer.invoke('canvas:get-state'),
   promptAgent: (text: string) => ipcRenderer.invoke('agent:prompt', text),
+  getAuthStatus: () => ipcRenderer.invoke('agent:get-auth-status'),
+  setApiKey: (provider: string, apiKey: string) => ipcRenderer.invoke('agent:set-api-key', provider, apiKey),
   saveSession: () => ipcRenderer.invoke('canvas:save'),
   openSession: (sessionId: string) => ipcRenderer.invoke('canvas:open', sessionId),
   exportPng: () => ipcRenderer.invoke('canvas:export-png'),

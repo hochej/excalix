@@ -54,17 +54,25 @@ export async function createAgentRuntime(): Promise<AgentRuntime> {
     docId: 'default'
   });
 
+  const packagedSkillPath = path.join(app.getAppPath(), 'resources', 'excalidraw-skill');
+  const localSkillPath = path.join(app.getAppPath(), 'excalix', 'canvas-server', 'skills', 'excalidraw-skill');
+  const skillPath = existsSync(packagedSkillPath) ? packagedSkillPath : localSkillPath;
+
   const resourceLoader = new DefaultResourceLoader({
     cwd: process.cwd(),
     agentDir: storageRoot,
-    additionalSkillPaths: [path.join(app.getAppPath(), 'resources', 'excalidraw-skill')]
+    additionalSkillPaths: [skillPath],
+    appendSystemPrompt: `You are Excalix, an Excalidraw canvas assistant.\nWhen the user asks to draw, edit, align, layout, or update a diagram, you MUST use the available canvas tools to modify the actual canvas.\nDo NOT provide ASCII art or Mermaid as final output unless the user explicitly asks for text-only output.\nAfter using tools, briefly summarize what changed on canvas.`
   });
+
+  await resourceLoader.reload();
 
   const { session } = await createAgentSession({
     authStorage,
     modelRegistry,
     sessionManager,
-    tools,
+    tools: [],
+    customTools: tools,
     resourceLoader,
     cwd: process.cwd(),
     permissionMode: 'default'

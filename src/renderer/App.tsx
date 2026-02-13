@@ -40,12 +40,17 @@ export function App(): JSX.Element {
   const [canvas, setCanvas] = useState<CanvasState | null>(fallbackCanvasState);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState('');
-  const [split, setSplit] = useState(35);
+  const [chatWidth, setChatWidth] = useState<number>(() => Number(localStorage.getItem('excalix.chatWidth') || 420));
   const [dragging, setDragging] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>([{ id: uid(), name: 'Default', docId: 'default' }]);
   const [activeTabId, setActiveTabId] = useState<string>('');
+  const [authOpen, setAuthOpen] = useState(false);
+  const [provider, setProvider] = useState('anthropic');
+  const [apiKey, setApiKey] = useState('');
+  const [authProviders, setAuthProviders] = useState<string[]>([]);
 
   const listRef = useRef<HTMLDivElement | null>(null);
+  const splitRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setActiveTabId((prev) => prev || tabs[0]!.id);
@@ -54,10 +59,25 @@ export function App(): JSX.Element {
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!dragging) return;
-      const pct = Math.max(20, Math.min(55, (e.clientX / window.innerWidth) * 100));
-      setSplit(pct);
+      const container = splitRef.current;
+      if (!container) return;
+
+      const rect = container.getBoundingClientRect();
+      const MIN_CHAT = 260;
+      const MIN_CANVAS = 420;
+      const DIVIDER = 8;
+      const maxChat = Math.max(MIN_CHAT, rect.width - MIN_CANVAS - DIVIDER);
+      const next = Math.max(MIN_CHAT, Math.min(maxChat, e.clientX - rect.left));
+      setChatWidth(next);
+      localStorage.setItem('excalix.chatWidth', String(Math.round(next)));
     };
-    const onUp = () => setDragging(false);
+
+    const onUp = () => {
+      setDragging(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => {
@@ -69,8 +89,26 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (!window.excalix) return;
     window.excalix.getCanvasState().then((s: CanvasState) => setCanvas(s)).catch(() => {});
+    window.excalix.getAuthStatus().then((s: any) => setAuthProviders(s?.configuredProviders || [])).catch(() => {});
     const off = window.excalix.onCanvasState((s: CanvasState) => setCanvas(s));
     return off;
+  }, []);
+
+  useEffect(() => {
+    const clampWidth = () => {
+      const container = splitRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const MIN_CHAT = 260;
+      const MIN_CANVAS = 420;
+      const DIVIDER = 8;
+      const maxChat = Math.max(MIN_CHAT, rect.width - MIN_CANVAS - DIVIDER);
+      setChatWidth((w) => Math.max(MIN_CHAT, Math.min(maxChat, w)));
+    };
+
+    clampWidth();
+    window.addEventListener('resize', clampWidth);
+    return () => window.removeEventListener('resize', clampWidth);
   }, []);
 
   useEffect(() => {
@@ -110,19 +148,19 @@ export function App(): JSX.Element {
   };
 
   return (
-    <div style={{ height: '100vh', background: '#0f1117', color: '#d6dbe7', display: 'flex', flexDirection: 'column', paddingTop: 28 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderBottom: '1px solid #22283a' }}>
+    <div style={{ height: '100vh', background: '#0f1117', color: '#d6dbe7', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px 8px 76px', borderBottom: '1px solid #22283a', minHeight: 42, boxSizing: 'border-box', ['WebkitAppRegion' as any]: 'drag' }}>
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setActiveTabId(t.id)}
-            style={{ ...baseBtn, background: t.id === activeTabId ? '#1d2740' : '#151b28' }}
+            style={{ ...baseBtn, background: t.id === activeTabId ? '#1d2740' : '#151b28', ['WebkitAppRegion' as any]: 'no-drag' }}
           >
             {t.name}
           </button>
         ))}
         <button
-          style={baseBtn}
+          style={{ ...baseBtn, ['WebkitAppRegion' as any]: 'no-drag' }}
           onClick={() => {
             const next = tabs.length + 1;
             const tab = { id: uid(), name: `Tab ${next}`, docId: `doc-${next}` };
@@ -132,13 +170,25 @@ export function App(): JSX.Element {
         >
           +
         </button>
-        <div style={{ marginLeft: 'auto', fontSize: 12, opacity: 0.65 }}>
-          {canvas ? `connected` : 'starting…'}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, ['WebkitAppRegion' as any]: 'no-drag' }}>
+          <span style={{ fontSize: 12, opacity: 0.65 }}>{canvas ? `connected` : 'starting…'}</span>
+          <button style={baseBtn} onClick={() => setAuthOpen(true)}>Auth</button>
         </div>
       </div>
 
-      <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <section style={{ width: `${split}%`, borderRight: '1px solid #22283a', display: 'flex', flexDirection: 'column', minWidth: 280, background: '#0b121f' }}>
+      <div ref={splitRef} style={{ flex: 1, display: 'flex', minHeight: 0, minWidth: 0, width: '100%' }}>
+        <section
+          style={{
+            flex: '0 0 auto',
+            width: chatWidth,
+            borderRight: '1px solid #22283a',
+            display: 'flex',
+            flexDirection: 'column',
+            minWidth: 260,
+            background: '#0b121f',
+            overflow: 'hidden'
+          }}
+        >
           <div ref={listRef} style={{ flex: 1, overflow: 'auto', padding: 14, display: 'grid', gap: 10 }}>
             {messages.length === 0 && (
               <div style={{ opacity: 0.78, textAlign: 'center', marginTop: 40 }}>
@@ -173,7 +223,13 @@ export function App(): JSX.Element {
               onChange={(e) => setPrompt(e.target.value)}
               rows={4}
               placeholder="Type a message…"
-              style={{ width: '100%', borderRadius: 10, border: '1px solid #2a3246', background: '#131927', color: '#d6dbe7', padding: 10 }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void submitPrompt();
+                }
+              }}
+              style={{ width: '100%', boxSizing: 'border-box', borderRadius: 10, border: '1px solid #2a3246', background: '#131927', color: '#d6dbe7', padding: 10 }}
             />
             <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
               <button style={baseBtn} onClick={() => void submitPrompt()}>Send</button>
@@ -184,11 +240,20 @@ export function App(): JSX.Element {
         </section>
 
         <div
-          onMouseDown={() => setDragging(true)}
-          style={{ width: 6, cursor: 'col-resize', background: dragging ? '#335ea8' : '#1d2435' }}
+          onMouseDown={() => {
+            setDragging(true);
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+          }}
+          style={{
+            width: 8,
+            cursor: 'col-resize',
+            background: dragging ? '#335ea8' : '#1d2435',
+            boxShadow: dragging ? 'inset 0 0 0 1px #5b9cf5' : 'none'
+          }}
         />
 
-        <section style={{ flex: 1, minWidth: 420 }}>
+        <section style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
           {frameUrl ? (
             <iframe
               id="canvas-frame"
@@ -203,6 +268,46 @@ export function App(): JSX.Element {
           )}
         </section>
       </div>
+
+      {authOpen && (
+        <div
+          onClick={() => setAuthOpen(false)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(3,7,12,0.6)', display: 'grid', placeItems: 'center' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: 420, background: '#0f1726', border: '1px solid #2a3246', borderRadius: 12, padding: 14 }}
+          >
+            <h3 style={{ marginTop: 0, marginBottom: 10 }}>Agent Auth</h3>
+            <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 10 }}>
+              Configured providers: {authProviders.length ? authProviders.join(', ') : 'none'}
+            </div>
+            <label style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>Provider</label>
+            <input value={provider} onChange={(e) => setProvider(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
+            <label style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>API key</label>
+            <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button style={baseBtn} onClick={() => setAuthOpen(false)}>Cancel</button>
+              <button
+                style={baseBtn}
+                onClick={async () => {
+                  const res = await window.excalix.setApiKey(provider, apiKey);
+                  if (res?.ok) {
+                    const next = await window.excalix.getAuthStatus();
+                    setAuthProviders(next?.configuredProviders || []);
+                    setApiKey('');
+                    setAuthOpen(false);
+                  } else {
+                    alert(res?.error || 'Failed to save API key');
+                  }
+                }}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
