@@ -15,6 +15,7 @@ export interface AgentRuntime {
   session: any;
   sessionManager: SessionManager;
   authStorage: AuthStorage;
+  modelRegistry: ModelRegistry;
 }
 
 function ensureDir(p: string): void {
@@ -78,5 +79,5 @@ export async function createAgentRuntime(): Promise<AgentRuntime> {
     permissionMode: 'default'
   } as any);
 
-  return { session, sessionManager, authStorage };
+  return { session, sessionManager, authStorage, modelRegistry };
 }

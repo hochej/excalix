@@ -14,6 +14,7 @@ type ChatMessage = {
 };
 
 type Tab = { id: string; name: string; docId: string };
+type ModelOption = { provider: string; id: string; name: string; key: string };
 
 const q = new URLSearchParams(window.location.search);
 const fallbackCanvasState: CanvasState | null = q.get('canvasPort') && q.get('canvasToken')
@@ -36,6 +37,17 @@ const baseBtn: React.CSSProperties = {
 
 const uid = () => Math.random().toString(36).slice(2);
 
+function readStringArray(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App(): JSX.Element {
   const [canvas, setCanvas] = useState<CanvasState | null>(fallbackCanvasState);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -45,9 +57,13 @@ export function App(): JSX.Element {
   const [tabs, setTabs] = useState<Tab[]>([{ id: uid(), name: 'Default', docId: 'default' }]);
   const [activeTabId, setActiveTabId] = useState<string>('');
   const [authOpen, setAuthOpen] = useState(false);
+  const [modelsOpen, setModelsOpen] = useState(false);
   const [provider, setProvider] = useState('anthropic');
   const [apiKey, setApiKey] = useState('');
   const [authProviders, setAuthProviders] = useState<string[]>([]);
+  const [allModels, setAllModels] = useState<ModelOption[]>([]);
+  const [scopedModelKeys, setScopedModelKeys] = useState<string[]>(() => readStringArray('excalix.scopedModels'));
+  const [currentModelKey, setCurrentModelKey] = useState<string>('');
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -90,6 +106,19 @@ export function App(): JSX.Element {
     if (!window.excalix) return;
     window.excalix.getCanvasState().then((s: CanvasState) => setCanvas(s)).catch(() => {});
     window.excalix.getAuthStatus().then((s: any) => setAuthProviders(s?.configuredProviders || [])).catch(() => {});
+    window.excalix.listModels().then((r: any) => {
+      const models = (r?.models || []) as ModelOption[];
+      setAllModels(models);
+      if (models.length > 0 && scopedModelKeys.length === 0) {
+        const defaults = models.slice(0, 6).map((m) => m.key);
+        setScopedModelKeys(defaults);
+        localStorage.setItem('excalix.scopedModels', JSON.stringify(defaults));
+      }
+    }).catch(() => {});
+    window.excalix.getCurrentModel().then((r: any) => {
+      if (r?.model?.key) setCurrentModelKey(r.model.key);
+    }).catch(() => {});
+
     const off = window.excalix.onCanvasState((s: CanvasState) => setCanvas(s));
     return off;
   }, []);
@@ -117,7 +146,25 @@ export function App(): JSX.Element {
     el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  useEffect(() => {
+    localStorage.setItem('excalix.scopedModels', JSON.stringify(scopedModelKeys));
+  }, [scopedModelKeys]);
+
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+
+  const scopedModels = useMemo(() => {
+    if (allModels.length === 0) return [];
+    if (scopedModelKeys.length === 0) return allModels.slice(0, 8);
+    const byKey = new Map(allModels.map((m) => [m.key, m]));
+    return scopedModelKeys.map((k) => byKey.get(k)).filter(Boolean) as ModelOption[];
+  }, [allModels, scopedModelKeys]);
+
+  useEffect(() => {
+    const pool = scopedModels.length > 0 ? scopedModels : allModels;
+    if (!currentModelKey && pool.length > 0) {
+      setCurrentModelKey(pool[0]!.key);
+    }
+  }, [allModels, scopedModels, currentModelKey]);
 
   const frameUrl = useMemo(() => {
     if (!canvas || !activeTab) return '';
@@ -131,7 +178,7 @@ export function App(): JSX.Element {
 
   const submitPrompt = async () => {
     if (!prompt.trim()) return;
-    const text = prompt;
+    const text = prompt.trim();
     setPrompt('');
     setMessages((m) => [...m, { id: uid(), role: 'user', text }, { id: uid(), role: 'tool', text: 'Running agent…', status: 'running' }]);
 
@@ -179,6 +226,7 @@ export function App(): JSX.Element {
         </button>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, ['WebkitAppRegion' as any]: 'no-drag' }}>
           <span style={{ fontSize: 12, opacity: 0.65 }}>{canvas ? `connected` : 'starting…'}</span>
+          <button style={baseBtn} onClick={() => setModelsOpen(true)}>Models</button>
           <button style={baseBtn} onClick={() => setAuthOpen(true)}>Auth</button>
         </div>
       </div>
@@ -196,7 +244,7 @@ export function App(): JSX.Element {
             overflow: 'hidden'
           }}
         >
-          <div ref={listRef} style={{ flex: 1, overflow: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'stretch' }}>
+          <div ref={listRef} style={{ flex: 1, overflow: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
             {messages.length === 0 && (
               <div style={{ opacity: 0.78, textAlign: 'center', marginTop: 40 }}>
                 <div style={{ marginBottom: 8 }}>✎ What would you like to draw?</div>
@@ -214,6 +262,7 @@ export function App(): JSX.Element {
                 key={m.id}
                 style={{
                   whiteSpace: 'pre-wrap',
+                  lineHeight: 1.35,
                   fontFamily: m.role === 'tool' ? 'ui-monospace, Menlo, monospace' : 'system-ui',
                   fontSize: m.role === 'tool' ? 12 : 14,
                   color: m.role === 'user' ? '#e6ebf6' : m.role === 'assistant' ? '#b7bfce' : '#8a96ad'
@@ -238,10 +287,42 @@ export function App(): JSX.Element {
               }}
               style={{ width: '100%', boxSizing: 'border-box', borderRadius: 10, border: '1px solid #2a3246', background: '#131927', color: '#d6dbe7', padding: 10 }}
             />
-            <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <button style={baseBtn} onClick={() => void submitPrompt()}>Send</button>
               <button style={baseBtn} onClick={async () => { const r = await window.excalix.saveSession(); if (r?.sessionId) alert(`Saved: ${r.sessionId}`); }}>Save Session</button>
               <button style={baseBtn} onClick={async () => { const r = await window.excalix.exportPng(); alert(r?.ok ? 'PNG exported from canvas service' : 'PNG export failed'); }}>Export PNG</button>
+
+              <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                <span style={{ fontSize: 11, opacity: 0.7 }}>Model</span>
+                <select
+                  value={currentModelKey}
+                  onChange={async (e) => {
+                    const key = e.target.value;
+                    setCurrentModelKey(key);
+                    const [provider, ...rest] = key.split(':');
+                    const modelId = rest.join(':');
+                    if (provider && modelId) {
+                      const res = await window.excalix.setModel(provider, modelId);
+                      if (!res?.ok) alert(res?.error || 'Failed to switch model');
+                    }
+                  }}
+                  style={{
+                    background: '#131927',
+                    color: '#d6dbe7',
+                    border: '1px solid #2a3246',
+                    borderRadius: 8,
+                    padding: '6px 8px',
+                    minWidth: 220
+                  }}
+                >
+                  {(scopedModels.length > 0 ? scopedModels : allModels).length === 0 && (
+                    <option value="">No models available</option>
+                  )}
+                  {(scopedModels.length > 0 ? scopedModels : allModels).map((m) => (
+                    <option key={m.key} value={m.key}>{m.name} · {m.provider}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
         </section>
@@ -276,6 +357,48 @@ export function App(): JSX.Element {
         </section>
       </div>
 
+      {modelsOpen && (
+        <div
+          onClick={() => setModelsOpen(false)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(3,7,12,0.6)', display: 'grid', placeItems: 'center' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: 520, maxHeight: '70vh', overflow: 'auto', background: '#0f1726', border: '1px solid #2a3246', borderRadius: 12, padding: 14 }}
+          >
+            <h3 style={{ marginTop: 0, marginBottom: 10 }}>Model Scope</h3>
+            <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 10 }}>
+              Select a small preselection shown in the bottom-right model selector.
+            </div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {allModels.map((m) => {
+                const checked = scopedModelKeys.includes(m.key);
+                return (
+                  <label key={m.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        setScopedModelKeys((prev) => {
+                          if (e.target.checked) return [...new Set([...prev, m.key])];
+                          return prev.filter((k) => k !== m.key);
+                        });
+                      }}
+                    />
+                    <span>{m.name}</span>
+                    <span style={{ opacity: 0.65 }}>· {m.provider}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between' }}>
+              <button style={baseBtn} onClick={() => setScopedModelKeys(allModels.slice(0, 6).map((m) => m.key))}>Reset</button>
+              <button style={baseBtn} onClick={() => setModelsOpen(false)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {authOpen && (
         <div
           onClick={() => setAuthOpen(false)}
@@ -302,6 +425,8 @@ export function App(): JSX.Element {
                   if (res?.ok) {
                     const next = await window.excalix.getAuthStatus();
                     setAuthProviders(next?.configuredProviders || []);
+                    const modelResult = await window.excalix.listModels();
+                    setAllModels(modelResult?.models || []);
                     setApiKey('');
                     setAuthOpen(false);
                   } else {

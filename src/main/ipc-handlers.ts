@@ -75,6 +75,44 @@ export function registerIpcHandlers(): void {
     return { ok: true };
   });
 
+  ipcMain.handle('agent:list-models', async () => {
+    if (!agentRuntime?.modelRegistry) return { models: [] };
+
+    const models = agentRuntime.modelRegistry.getAvailable().map((m: any) => ({
+      provider: m.provider,
+      id: m.id,
+      name: m.name,
+      key: `${m.provider}:${m.id}`
+    }));
+
+    return { models };
+  });
+
+  ipcMain.handle('agent:get-model', async () => {
+    const model = agentRuntime?.session?.model;
+    if (!model) return { model: null };
+    return {
+      model: {
+        provider: model.provider,
+        id: model.id,
+        name: model.name,
+        key: `${model.provider}:${model.id}`
+      }
+    };
+  });
+
+  ipcMain.handle('agent:set-model', async (_event, provider: string, modelId: string) => {
+    if (!agentRuntime?.modelRegistry || !agentRuntime?.session) {
+      return { ok: false, error: 'Agent runtime not initialized' };
+    }
+
+    const model = agentRuntime.modelRegistry.find(provider, modelId);
+    if (!model) return { ok: false, error: `Model not found: ${provider}/${modelId}` };
+
+    await agentRuntime.session.setModel(model);
+    return { ok: true, model: { provider: model.provider, id: model.id, name: model.name } };
+  });
+
   ipcMain.handle('canvas:save', async () => {
     const canvas = getCanvasServerState();
     const sessionId = `session-${Date.now()}`;
