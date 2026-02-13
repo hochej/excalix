@@ -17,6 +17,8 @@ type ChatMessage = {
   details?: string;
 };
 
+type CanvasTab = { id: string; name: string; docId: string };
+
 function uid(): string {
   return Math.random().toString(36).slice(2);
 }
@@ -39,6 +41,11 @@ export function App(): JSX.Element {
   const [canvasCollapsed, setCanvasCollapsed] = useState<boolean>(() => localStorage.getItem('excalix.canvasCollapsed') === '1');
   const [railMode, setRailMode] = useState<RailMode>('compact');
   const [lastSessionId, setLastSessionId] = useState('');
+  const [tabs, setTabs] = useState<CanvasTab[]>([{ id: uid(), name: 'Default', docId: 'default' }]);
+  const [activeTabId, setActiveTabId] = useState<string>('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chatSearch, setChatSearch] = useState('');
+  const [settings, setSettings] = useState({ model: 'default', systemPromptAppend: '', skills: true });
 
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -47,6 +54,12 @@ export function App(): JSX.Element {
     const unsubscribe = window.excalix.onCanvasState((state) => setCanvas(state));
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (!activeTabId && tabs.length > 0) {
+      setActiveTabId(tabs[0]!.id);
+    }
+  }, [activeTabId, tabs]);
 
   useEffect(() => {
     localStorage.setItem('excalix.split', String(split));
@@ -65,15 +78,17 @@ export function App(): JSX.Element {
     return `http://127.0.0.1:${canvas.port}`;
   }, [canvas?.port]);
 
+  const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+
   const frameUrl = useMemo(() => {
-    if (!canvasOrigin || !canvas?.authToken) return '';
+    if (!canvasOrigin || !canvas?.authToken || !activeTab) return '';
     const params = new URLSearchParams({
-      docId: 'default',
+      docId: activeTab.docId,
       token: canvas.authToken,
       embedded: 'true'
     });
     return `${canvasOrigin}/?${params.toString()}`;
-  }, [canvasOrigin, canvas?.authToken]);
+  }, [canvasOrigin, canvas?.authToken, activeTab]);
 
   useEffect(() => {
     if (!canvasOrigin) return;
@@ -102,7 +117,8 @@ export function App(): JSX.Element {
 
   const submitPrompt = async () => {
     if (!prompt.trim()) return;
-    const composed = selection.length > 0 ? `${prompt}\n\nSelected elements: ${selection.join(', ')}` : prompt;
+    const base = selection.length > 0 ? `${prompt}\n\nSelected elements: ${selection.join(', ')}` : prompt;
+    const composed = `${base}\n\nActive docId: ${activeTab?.docId || 'default'}`;
     const toolId = uid();
 
     setMessages((prev) => [
@@ -149,9 +165,47 @@ export function App(): JSX.Element {
   };
 
   const columns = chatCollapsed ? '40px 1fr' : canvasCollapsed ? '1fr 40px' : `${split}% ${100 - split}%`;
+  const displayMessages = chatSearch
+    ? messages.filter((m) => m.text.toLowerCase().includes(chatSearch.toLowerCase()))
+    : messages;
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: columns, height: '100vh', background: colors.bg, color: colors.user, transition: 'all 200ms ease' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: colors.bg, color: colors.user, transition: 'all 200ms ease' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderBottom: `1px solid ${colors.border}`, fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12 }}>
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTabId(tab.id)}
+            style={{
+              border: 0,
+              background: tab.id === activeTabId ? (isDark ? '#1c2130' : '#e8edf5') : 'transparent',
+              color: 'inherit',
+              padding: '4px 8px'
+            }}
+          >
+            {tab.name}
+          </button>
+        ))}
+        <button
+          onClick={() => {
+            const idx = tabs.length + 1;
+            const newTab = { id: uid(), name: `Tab ${idx}`, docId: `doc-${idx}` };
+            setTabs((prev) => [...prev, newTab]);
+            setActiveTabId(newTab.id);
+          }}
+        >
+          +
+        </button>
+        <input
+          value={chatSearch}
+          onChange={(e) => setChatSearch(e.target.value)}
+          placeholder="Search chat"
+          style={{ marginLeft: 'auto', minWidth: 140 }}
+        />
+        <button onClick={() => setSettingsOpen(true)}>⚙</button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: columns, flex: 1 }}>
       <section style={{ borderRight: `1px solid ${colors.border}`, display: 'flex', flexDirection: 'column' }}>
         {chatCollapsed ? (
           <button style={{ height: '100%', border: 0, background: 'transparent' }} onClick={() => setChatCollapsed(false)}>
@@ -180,14 +234,14 @@ export function App(): JSX.Element {
             )}
 
             <div ref={listRef} style={{ flex: 1, overflow: 'auto', padding: '14px 16px', display: 'grid', gap: 10 }}>
-              {messages.length === 0 && (
+              {displayMessages.length === 0 && (
                 <div style={{ opacity: 0.55, textAlign: 'center', marginTop: 40 }}>
                   <div style={{ fontSize: 24 }}>✎</div>
                   <div>What would you like to draw?</div>
                 </div>
               )}
 
-              {messages.map((msg) => {
+              {displayMessages.map((msg) => {
                 if (msg.role === 'tool') {
                   if (railMode === 'quiet') return null;
                   return (
@@ -291,6 +345,50 @@ export function App(): JSX.Element {
           <div style={{ display: 'grid', placeItems: 'center', height: '100%' }}>Starting canvas server…</div>
         )}
       </section>
+      </div>
+
+      {settingsOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.35)',
+            display: 'grid',
+            placeItems: 'center'
+          }}
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            style={{ background: colors.inputBg, border: `1px solid ${colors.border}`, padding: 16, minWidth: 360 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ marginTop: 0 }}>Settings</h3>
+            <label style={{ display: 'grid', gap: 4, marginBottom: 8 }}>
+              Model
+              <input value={settings.model} onChange={(e) => setSettings((s) => ({ ...s, model: e.target.value }))} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, marginBottom: 8 }}>
+              System prompt append
+              <textarea
+                rows={3}
+                value={settings.systemPromptAppend}
+                onChange={(e) => setSettings((s) => ({ ...s, systemPromptAppend: e.target.value }))}
+              />
+            </label>
+            <label style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={settings.skills}
+                onChange={(e) => setSettings((s) => ({ ...s, skills: e.target.checked }))}
+              />
+              Enable skills
+            </label>
+            <div style={{ marginTop: 12 }}>
+              <button onClick={() => setSettingsOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
