@@ -1,0 +1,22 @@
+# Reference repos
+excalidraw/
+pi-mono/
+mcp_excalidraw/
+
+# Node/Electron
+node_modules/
+dist/
+out/
+coverage/
+*.log
+
+# macOS
+.DS_Store
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Agent local state
+.pi/
