@@ -14,11 +14,12 @@ async function createWindow(): Promise<void> {
     width: 1440,
     height: 900,
     titleBarStyle: 'hiddenInset',
+    backgroundColor: '#0f1117',
     webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.mjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: false
     }
   });
 
@@ -29,9 +30,17 @@ async function createWindow(): Promise<void> {
   });
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    await win.loadURL(process.env.ELECTRON_RENDERER_URL);
+    const url = new URL(process.env.ELECTRON_RENDERER_URL);
+    url.searchParams.set('canvasPort', String(canvas.port));
+    url.searchParams.set('canvasToken', canvas.authToken);
+    await win.loadURL(url.toString());
   } else {
-    await win.loadFile(path.join(__dirname, '../renderer/index.html'));
+    await win.loadFile(path.join(__dirname, '../renderer/index.html'), {
+      query: {
+        canvasPort: String(canvas.port),
+        canvasToken: canvas.authToken
+      }
+    });
   }
 }
 
