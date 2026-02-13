@@ -10,6 +10,8 @@ export function App(): JSX.Element {
   const [canvas, setCanvas] = useState<CanvasState | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [selection, setSelection] = useState<string[]>([]);
+  const [prompt, setPrompt] = useState('');
+  const [lastReply, setLastReply] = useState('');
 
   useEffect(() => {
     window.excalix.getCanvasState().then(setCanvas);
@@ -53,6 +55,19 @@ export function App(): JSX.Element {
     iframe.contentWindow.postMessage({ type: 'excalix:theme', theme }, canvasOrigin);
   };
 
+  const submitPrompt = async () => {
+    if (!prompt.trim()) return;
+    const text = prompt;
+    setPrompt('');
+    const result = await window.excalix.promptAgent(text);
+    if (!result?.ok) {
+      setLastReply(`Error: ${result?.error || 'Unknown agent failure'}`);
+      return;
+    }
+    const output = typeof result.result === 'string' ? result.result : JSON.stringify(result.result);
+    setLastReply(output.slice(0, 2400));
+  };
+
   return (
     <div style={{ display: 'flex', height: '100vh', background: '#0f1117', color: '#d8dbe3' }}>
       <aside style={{ width: 360, borderRight: '1px solid #252838', padding: 14 }}>
@@ -71,6 +86,18 @@ export function App(): JSX.Element {
         >
           Toggle theme
         </button>
+
+        <div style={{ marginTop: 14, display: 'grid', gap: 8 }}>
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Ask the agent to update the diagram..."
+            rows={4}
+            style={{ width: '100%' }}
+          />
+          <button onClick={() => void submitPrompt()}>Send</button>
+          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 260, overflow: 'auto', fontSize: 12 }}>{lastReply}</pre>
+        </div>
       </aside>
       <main style={{ flex: 1 }}>
         {frameUrl ? (

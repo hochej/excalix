@@ -1,0 +1,31 @@
+{
+  "generatedAt": "2026-02-13T23:03:14.822Z",
+  "tools": [
+    "align_elements",
+    "batch_create_elements",
+    "clear_canvas",
+    "create_element",
+    "create_from_mermaid",
+    "delete_element",
+    "describe_scene",
+    "distribute_elements",
+    "duplicate_elements",
+    "export_scene",
+    "export_to_excalidraw_url",
+    "export_to_image",
+    "get_canvas_screenshot",
+    "get_element",
+    "get_resource",
+    "group_elements",
+    "import_scene",
+    "lock_elements",
+    "query_elements",
+    "read_diagram_guide",
+    "restore_snapshot",
+    "set_viewport",
+    "snapshot_scene",
+    "ungroup_elements",
+    "unlock_elements",
+    "update_element"
+  ]
+}
