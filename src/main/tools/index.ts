@@ -17,19 +17,30 @@ function endpoint(ctx: ToolContext, path: string): string {
   return `${ctx.canvasBaseUrl}/api/docs/${encodeURIComponent(ctx.docId)}${path}`;
 }
 
+function toAbortSignal(maybeSignal: unknown): AbortSignal | undefined {
+  if (!maybeSignal || typeof maybeSignal !== 'object') return undefined;
+  const s = maybeSignal as any;
+  if (typeof s.aborted === 'boolean' && typeof s.addEventListener === 'function') {
+    return s as AbortSignal;
+  }
+  return undefined;
+}
+
 async function callCanvas(
   ctx: ToolContext,
   path: string,
   init: RequestInit,
-  signal?: AbortSignal
+  signal?: unknown
 ): Promise<any> {
+  const safeSignal = toAbortSignal(signal);
+
   const response = await fetch(endpoint(ctx, path), {
     ...init,
     headers: {
       ...(init.headers || {}),
       ...authHeaders(ctx.authToken)
     },
-    signal
+    ...(safeSignal ? { signal: safeSignal } : {})
   });
 
   const data = await response.json().catch(() => ({}));

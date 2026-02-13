@@ -137,11 +137,18 @@ export function App(): JSX.Element {
 
     try {
       const res = await window.excalix.promptAgent(`${text}\n\nActive docId: ${activeTab?.docId || 'default'}`);
-      setMessages((m) => [
-        ...m.slice(0, -1),
-        { id: uid(), role: 'tool', text: res?.ok ? 'Agent done ✓' : `Agent failed ✗`, status: res?.ok ? 'done' : 'error' },
-        { id: uid(), role: 'assistant', text: res?.ok ? (typeof res.result === 'string' ? res.result : JSON.stringify(res.result, null, 2)) : String(res?.error || 'Unknown error') }
-      ]);
+      setMessages((m) => {
+        const raw = res?.ok
+          ? (typeof res.result === 'string' ? res.result : JSON.stringify(res.result, null, 2))
+          : String(res?.error || 'Unknown error');
+        const cleaned = String(raw).replace(/\n{3,}/g, '\n\n').trim();
+
+        return [
+          ...m.slice(0, -1),
+          { id: uid(), role: 'tool', text: res?.ok ? 'Agent done ✓' : `Agent failed ✗`, status: res?.ok ? 'done' : 'error' },
+          { id: uid(), role: 'assistant', text: cleaned }
+        ];
+      });
     } catch (e) {
       setMessages((m) => [...m, { id: uid(), role: 'assistant', text: `Error: ${(e as Error).message}` }]);
     }
@@ -189,7 +196,7 @@ export function App(): JSX.Element {
             overflow: 'hidden'
           }}
         >
-          <div ref={listRef} style={{ flex: 1, overflow: 'auto', padding: 14, display: 'grid', gap: 10 }}>
+          <div ref={listRef} style={{ flex: 1, overflow: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'stretch' }}>
             {messages.length === 0 && (
               <div style={{ opacity: 0.78, textAlign: 'center', marginTop: 40 }}>
                 <div style={{ marginBottom: 8 }}>✎ What would you like to draw?</div>
