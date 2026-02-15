@@ -4,6 +4,7 @@ const api = {
   getCanvasState: () => ipcRenderer.invoke('canvas:get-state'),
   promptAgent: (text: string) => ipcRenderer.invoke('agent:prompt', text),
   getAuthStatus: () => ipcRenderer.invoke('agent:get-auth-status'),
+  importPiAuth: () => ipcRenderer.invoke('agent:import-pi-auth'),
   setApiKey: (provider: string, apiKey: string) => ipcRenderer.invoke('agent:set-api-key', provider, apiKey),
   listModels: () => ipcRenderer.invoke('agent:list-models'),
   getCurrentModel: () => ipcRenderer.invoke('agent:get-model'),

@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { getCanvasServerState } from './canvas-server';
 import { loadCanvasSession, saveCanvasSession } from './session-store';
+import { importPiAuthIfPresent } from './agent';
 
 let agentRuntime: any = null;
 
@@ -67,11 +68,22 @@ export function registerIpcHandlers(): void {
     };
   });
 
+  ipcMain.handle('agent:import-pi-auth', async () => {
+    const imported = importPiAuthIfPresent();
+    if (agentRuntime?.authStorage) {
+      agentRuntime.authStorage.reload();
+      agentRuntime.modelRegistry?.refresh?.();
+    }
+    return { ok: true, imported };
+  });
+
   ipcMain.handle('agent:set-api-key', async (_event, provider: string, apiKey: string) => {
     if (!agentRuntime?.authStorage) return { ok: false, error: 'Auth storage unavailable' };
     if (!provider || !apiKey) return { ok: false, error: 'Provider and API key required' };
 
     agentRuntime.authStorage.set(provider, { type: 'api_key', key: apiKey });
+    agentRuntime.authStorage.reload();
+    agentRuntime.modelRegistry?.refresh?.();
     return { ok: true };
   });
 

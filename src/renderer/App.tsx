@@ -412,6 +412,21 @@ export function App(): JSX.Element {
             <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 10 }}>
               Configured providers: {authProviders.length ? authProviders.join(', ') : 'none'}
             </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
+              <span style={{ fontSize: 12, opacity: 0.75 }}>Use pi OAuth creds</span>
+              <button
+                style={baseBtn}
+                onClick={async () => {
+                  await window.excalix.importPiAuth();
+                  const next = await window.excalix.getAuthStatus();
+                  setAuthProviders(next?.configuredProviders || []);
+                  const modelResult = await window.excalix.listModels();
+                  setAllModels(modelResult?.models || []);
+                }}
+              >
+                Import from ~/.pi
+              </button>
+            </div>
             <label style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>Provider</label>
             <input value={provider} onChange={(e) => setProvider(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
             <label style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>API key</label>
