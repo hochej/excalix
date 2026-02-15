@@ -12,12 +12,20 @@ import {
 import { createCanvasTools } from './tools';
 import { getCanvasServerState } from './canvas-server';
 
-export interface AgentRuntime {
-  session: any;
-  sessionManager: SessionManager;
+/* ── Types ── */
+
+export interface SharedRuntime {
   authStorage: AuthStorage;
   modelRegistry: ModelRegistry;
+  resourceLoader: DefaultResourceLoader;
 }
+
+export interface DocSession {
+  session: any;
+  sessionManager: SessionManager;
+}
+
+/* ── Helpers ── */
 
 function ensureDir(p: string): void {
   if (!existsSync(p)) mkdirSync(p, { recursive: true });
@@ -39,12 +47,8 @@ export function getAgentStorageRoot(): string {
   return path.join(app.getPath('userData'), 'excalix-agent');
 }
 
-/**
- * Merge ~/.pi/agent/auth.json into app-scoped auth store.
- * - Never writes to ~/.pi
- * - Keeps app api_key overrides
- * - Updates oauth credentials if source has newer expiry
- */
+/* ── Pi auth import ── */
+
 export function importPiAuthIfPresent(): boolean {
   const appStorage = getAgentStorageRoot();
   ensureDir(appStorage);
@@ -73,10 +77,8 @@ export function importPiAuthIfPresent(): boolean {
       continue;
     }
 
-    // Keep app explicit API key overrides
     if (dstCred?.type === 'api_key') continue;
 
-    // Merge oauth only if source has newer expiry
     if (srcCred?.type === 'oauth' && dstCred?.type === 'oauth') {
       const srcExp = Number(srcCred?.expires || 0);
       const dstExp = Number(dstCred?.expires || 0);
@@ -87,7 +89,6 @@ export function importPiAuthIfPresent(): boolean {
       continue;
     }
 
-    // Fallback: prefer source credential
     dst[provider as string] = srcCred;
     changed = true;
   }
@@ -99,25 +100,17 @@ export function importPiAuthIfPresent(): boolean {
   return true;
 }
 
-export async function createAgentRuntime(): Promise<AgentRuntime> {
-  const storageRoot = getAgentStorageRoot();
-  const sessionsDir = path.join(storageRoot, 'sessions');
-  ensureDir(storageRoot);
-  ensureDir(sessionsDir);
+/* ── Shared runtime (auth, models, resource loader — created once) ── */
 
-  // Keep app-scoped auth fresh with ~/.pi auth (read-only from ~/.pi)
+export async function createSharedRuntime(): Promise<SharedRuntime> {
+  const storageRoot = getAgentStorageRoot();
+  ensureDir(storageRoot);
+  ensureDir(path.join(storageRoot, 'sessions'));
+
   importPiAuthIfPresent();
 
   const authStorage = new AuthStorage(path.join(storageRoot, 'auth.json'));
   const modelRegistry = new ModelRegistry(authStorage, path.join(storageRoot, 'models.json'));
-  const sessionManager = SessionManager.create(process.cwd(), sessionsDir);
-
-  const canvas = getCanvasServerState();
-  const tools = createCanvasTools({
-    canvasBaseUrl: `http://127.0.0.1:${canvas.port}`,
-    authToken: canvas.authToken,
-    docId: 'default'
-  });
 
   const packagedSkillPath = path.join(app.getAppPath(), 'resources', 'excalidraw-skill');
   const localSkillPath = path.join(app.getAppPath(), 'excalix', 'canvas-server', 'skills', 'excalidraw-skill');
@@ -131,21 +124,41 @@ export async function createAgentRuntime(): Promise<AgentRuntime> {
       `You are Excalix, an Excalidraw canvas assistant.\n` +
       `When the user asks to draw, edit, align, layout, or update a diagram, you MUST use the available canvas tools to modify the actual canvas.\n` +
       `Do NOT provide ASCII art or Mermaid as final output unless the user explicitly asks for text-only output.\n` +
-      `After using tools, briefly summarize what changed on canvas.`
+      `After using tools, briefly summarize what changed on canvas.\n` +
+      `Never use emojis in your responses. Write in plain, concise text.`
   });
 
   await resourceLoader.reload();
 
+  return { authStorage, modelRegistry, resourceLoader };
+}
+
+/* ── Per-doc session (one per tab — owns its own pi session + canvas tools) ── */
+
+export async function createDocSession(docId: string, shared: SharedRuntime): Promise<DocSession> {
+  const storageRoot = getAgentStorageRoot();
+  const sessionsDir = path.join(storageRoot, 'sessions');
+  ensureDir(sessionsDir);
+
+  const canvas = getCanvasServerState();
+  const tools = createCanvasTools({
+    canvasBaseUrl: `http://127.0.0.1:${canvas.port}`,
+    authToken: canvas.authToken,
+    docId
+  });
+
+  const sessionManager = SessionManager.create(process.cwd(), sessionsDir);
+
   const { session } = await createAgentSession({
-    authStorage,
-    modelRegistry,
+    authStorage: shared.authStorage,
+    modelRegistry: shared.modelRegistry,
     sessionManager,
     tools: [],
     customTools: tools,
-    resourceLoader,
+    resourceLoader: shared.resourceLoader,
     cwd: process.cwd(),
     permissionMode: 'default'
   } as any);
 
-  return { session, sessionManager, authStorage, modelRegistry };
+  return { session, sessionManager };
 }

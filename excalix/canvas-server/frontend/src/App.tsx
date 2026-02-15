@@ -178,6 +178,7 @@ function App(): JSX.Element {
             captureUpdate: CaptureUpdateAction.NEVER
           });
         });
+        scheduleTextRefresh();
       }
     } catch (error) {
       console.error('Error loading existing elements:', error);
@@ -272,6 +273,35 @@ function App(): JSX.Element {
     websocketRef.current.onerror = () => setIsConnected(false);
   };
 
+  // After programmatic scene updates, text elements may have incorrect
+  // dimensions because convertToExcalidrawElements measures text before
+  // fonts (Virgil) are fully loaded. We fix this by waiting for fonts,
+  // then forcing Excalidraw to re-process the scene via loadSceneFonts,
+  // which invalidates text element shapes and triggers a re-render.
+  const pendingRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleTextRefresh = () => {
+    if (pendingRefreshRef.current) clearTimeout(pendingRefreshRef.current);
+    pendingRefreshRef.current = setTimeout(async () => {
+      pendingRefreshRef.current = null;
+      if (!excalidrawAPI) return;
+
+      // Wait for all fonts (including Virgil/Excalifont) to be ready
+      await document.fonts.ready;
+
+      // Re-read elements from scene and re-set them with IMMEDIATELY
+      // to force Excalidraw's full update pipeline including text measurement
+      const elements = excalidrawAPI.getSceneElements();
+      if (elements.length > 0) {
+        withServerSceneUpdate(() => {
+          excalidrawAPI.updateScene({
+            elements: [...elements],
+            captureUpdate: CaptureUpdateAction.IMMEDIATELY
+          });
+        });
+      }
+    }, 150);
+  };
+
   const handleWebSocketMessage = async (data: WebSocketMessage): Promise<void> => {
     if (!excalidrawAPI) return;
 
@@ -286,6 +316,7 @@ function App(): JSX.Element {
           withServerSceneUpdate(() => {
             excalidrawAPI.updateScene({ elements: convertedElements, captureUpdate: CaptureUpdateAction.NEVER });
           });
+          scheduleTextRefresh();
         }
         break;
 
@@ -299,6 +330,7 @@ function App(): JSX.Element {
               captureUpdate: CaptureUpdateAction.NEVER
             });
           });
+          scheduleTextRefresh();
         }
         break;
 
@@ -310,6 +342,7 @@ function App(): JSX.Element {
           withServerSceneUpdate(() => {
             excalidrawAPI.updateScene({ elements: updatedElements, captureUpdate: CaptureUpdateAction.NEVER });
           });
+          scheduleTextRefresh();
         }
         break;
 
@@ -334,6 +367,7 @@ function App(): JSX.Element {
               captureUpdate: CaptureUpdateAction.NEVER
             });
           });
+          scheduleTextRefresh();
         }
         break;
 

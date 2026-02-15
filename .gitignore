@@ -20,3 +20,4 @@ coverage/
 
 # Agent local state
 .pi/
+.claude/

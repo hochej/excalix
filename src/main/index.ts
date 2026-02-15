@@ -1,8 +1,8 @@
 import { app, BrowserWindow } from 'electron';
 import path from 'node:path';
-import { registerIpcHandlers, setAgentRuntime } from './ipc-handlers';
+import { registerIpcHandlers, setSharedRuntime, addDocSession } from './ipc-handlers';
 import { startCanvasServer, stopCanvasServer } from './canvas-server';
-import { createAgentRuntime, importPiAuthIfPresent } from './agent';
+import { createSharedRuntime, createDocSession, importPiAuthIfPresent } from './agent';
 import { installAppMenu } from './menu';
 
 let win: BrowserWindow | null = null;
@@ -52,8 +52,11 @@ app.whenReady().then(async () => {
   await startCanvasServer();
 
   try {
-    const runtime = await createAgentRuntime();
-    setAgentRuntime(runtime);
+    const runtime = await createSharedRuntime();
+    setSharedRuntime(runtime);
+
+    const ds = await createDocSession('default', runtime);
+    addDocSession('default', ds);
   } catch (error) {
     console.error('Failed to initialize agent runtime', error);
   }
